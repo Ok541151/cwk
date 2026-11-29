@@ -5,6 +5,39 @@
 
 ---
 
+## 0.7.14
+
+**一句话：托管目录里丢一个 `<名字>-dsh` 包装器，重启后菜单里就自动出现、可直接切换调用。**
+
+### 为什么要有这个
+
+内置条目是**名字白名单**（31 个）。用户或安装脚本往托管目录放一个新包装器时，
+插件完全看不见 —— 只能手写名册。用户的诉求原话：
+
+> 「别人有哪个 agent，插件自动识别并留出位置与之对应，然后就可以通过按钮交互切换」
+
+### 识别规则（就一条约定）
+
+    <名字>-dsh.cmd   →  优先用 .cmd（它把参数原样透传给 .ps1，我们不用知道内部怎么拼）
+    <名字>-dsh.ps1   →  只有 .ps1 时用 powershell -File <路径> {task} {permission}
+
+自动生成的配方：
+  · 有 .cmd → `bin=<名字>-dsh.cmd`，`argv=[{task}, {permission}]`
+  · 只有 .ps1 → `bin=powershell.exe`，`argv=[-NoProfile,-ExecutionPolicy,Bypass,-File,<路径>,{task},{permission}]`
+  · 显示名自动转可读（my-chart → My Chart）
+
+### 边界（都测过）
+
+  · 与内置条目重名（qwen-dsh）→ **不重复添加**，内置优先
+  · 无关文件（notes.txt / tool-dsh.bak / x-dsh.txt）→ 不收
+  · 只在托管目录（cliBinDir / PATH）里找，不扫全盘
+  · `autoWrapper: true` 标记，便于以后区分"自动识别"与"内置"
+
+### 测试
+
+新增「包装器自动识别」14 条。总门禁 33 个套件零失败。
+
+---
 ## 0.7.13
 
 **一句话：选中任务型执行体后，模型**不能**再用 pwsh / write / edit 自己动手 —— 只能交给执行体。**
