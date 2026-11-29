@@ -5,6 +5,45 @@
 
 ---
 
+## 0.7.11
+
+**一句话：用户精心配置的包装器被 PATH 上的裸 shim 抢了位置 —— 现在托管目录优先。**
+
+### 现象（用户的原话）
+
+「我记得以前配置过了啊」—— 用户确实配置过：`dsh-clis\bin\claude.cmd`（2429 字节，
+里面 `set ANTHROPIC_AUTH_TOKEN / ANTHROPIC_BASE_URL / 模型映射`）。
+直接跑它：**exit=0，正常返回正文**。
+
+但插件报的是 `Not logged in · Please run /login`。
+
+### 根因
+
+`discoverAgents` 的解析顺序是 **PATH 优先**，托管目录（cliBinDir）次之：
+
+    for (const c of spec.discover) { exe = resolveOnPath(c, env) ... }   // PATH 先
+    if (!exe) { for (const d of dirs) { exe = resolveInDir(c, d, env) } } // 托管目录后
+
+而 PATH 上有 PATH 上的裸 `claude.cmd` —— npm 生成的 **160 字节裸 shim**（无凭据）。
+于是插件拿到的是没配置的那个，跑出来就是"未登录"。
+
+### 修法
+
+顺序反过来：**托管目录优先，PATH 次之**。
+道理：托管目录里是用户自己写的包装器（常带凭据/环境），PATH 上多是安装产物。
+
+### 实测
+
+真实机器上现在解析为：
+    claude → <托管目录>\claude.CMD   ← 带凭据的包装器（本机真实路径已隐去）
+    codex  → 托管目录里的 codex.CMD
+    gemini → PATH 上的 gemini.CMD              ← 只在 PATH 上，仍能找到
+    qwen   → PATH 上的 qwen.CMD
+
+新增「探测优先级」7 条：同名时选托管目录、只在 PATH 的仍能找到、只在托管目录的能找到。
+总门禁 31 个套件零失败。
+
+---
 ## 0.7.10
 
 **一句话：失败记录不再留"过期原因"，也不再因为一次任务失败就把健康 Agent 标坏。**
