@@ -55,8 +55,12 @@ dsh plugin add dsh-agent-picker
 
 | 目录里有 | 生成的配方 |
 |---|---|
-| `<名字>-dsh.cmd` | `bin` 用它，`argv=[{task}, {permission}]`（参数原样透传给同目录的 `.ps1`） |
-| 只有 `<名字>-dsh.ps1` | `bin=powershell.exe`，`argv=[-NoProfile,-ExecutionPolicy,Bypass,-File,<路径>,{task},{permission}]` |
+| `<名字>-dsh.ps1`（**优先**） | `bin=powershell.exe`，`argv=[-NoProfile,-ExecutionPolicy,Bypass,-File,<路径>,{task},{permission}]` |
+| 只有 `<名字>-dsh.cmd` | `bin` 用它，`argv=[{task}, {permission}]`（靠 `%*` 透传） |
+
+> 为什么优先 `.ps1`：实测 `codex-dsh.cmd` 直接调用会挂 200 秒不返回，
+> 而 `powershell -File codex-dsh.ps1` 6.4 秒正常 —— `.cmd` 那层 `%*` 转发
+> 对含中文/空参数的调用不可靠。
 
 所以往目录里丢一个 `foo-dsh.ps1`，**重启后菜单里就会出现 Foo**、可直接切换调用，
 不必改名册。与内置条目重名时**内置优先**，不会重复添加；无关文件（`notes.txt` 等）不收。
