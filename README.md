@@ -48,6 +48,19 @@ dsh plugin add dsh-agent-picker
 
 改完**重启 DSH** 生效。
 
+### 自动识别 `<名字>-dsh` 包装器（0.7.14 起）
+
+托管目录（`$DSH_AGENT_PICKER_CLI_DIR`，默认 `~/dsh-clis/bin`）里形如
+`<名字>-dsh.cmd` / `<名字>-dsh.ps1` 的文件会被**自动识别成 Agent**，并按约定生成配方：
+
+| 目录里有 | 生成的配方 |
+|---|---|
+| `<名字>-dsh.cmd` | `bin` 用它，`argv=[{task}, {permission}]`（参数原样透传给同目录的 `.ps1`） |
+| 只有 `<名字>-dsh.ps1` | `bin=powershell.exe`，`argv=[-NoProfile,-ExecutionPolicy,Bypass,-File,<路径>,{task},{permission}]` |
+
+所以往目录里丢一个 `foo-dsh.ps1`，**重启后菜单里就会出现 Foo**、可直接切换调用，
+不必改名册。与内置条目重名时**内置优先**，不会重复添加；无关文件（`notes.txt` 等）不收。
+
 ### 旧版残留会自动清理（0.6.0 起）
 
 插件只在你**没有**名册文件时才生成一份，存在就永不覆盖。但旧版本留下的名册里
@@ -268,6 +281,24 @@ Get-Content (Get-Command <cmd>).Source     # 看它指向哪个 exe，再去那�
 
 > 背景：DSH 0.1.7 移除了旧的 settings 注册入口，凡是用到它的插件会在启动时抛
 > `TypeError: ... is not a function`。本插件从设计上避开了这条路径。
+
+## 选中执行体后，模型不能自己动手（0.7.13 起）
+
+选的是**任务型**执行体时，插件会在工具闸门上把"自己动手"类工具拦下来：
+
+```
+pwsh / powershell / bash / sh / shell / zsh / cmd / terminal / run_command
+write / edit / apply_patch / multiedit
+```
+
+**为什么必须拦**（真机教训）：不拦的话，宿主模型会直接用 `pwsh` 把活干完，
+还会在回复里承认"这条是我自己跑的，没经过 X"——"默认执行体"就形同虚设。
+
+被拦时模型收到的是一条明确的拒绝理由（点名当前执行体 + 应该调用哪个工具），
+所以它会转向调用 CLI，而不是硬做。
+
+只读工具（`read` / `grep` / `glob` / 图片读取）**不拦**：把任务描述写准确需要读上下文。
+想自己动手就切到「不指定 Agent」，闸门随即放行。
 
 ## 安全声明（请务必读）
 
