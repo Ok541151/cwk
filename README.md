@@ -1,5 +1,7 @@
 # dsh-agent-picker
 
+[中文](README.md) | [English](README.en.md) | [Русский](README.ru.md)
+
 **Agent 模式选择器** —— 在 DSH（DeepSeek Harness）Web 界面的输入框右侧加一个控件，
 像选推理档位那样选定一个**外部 Agent CLI**作为当前会话的默认执行体。
 
@@ -9,12 +11,16 @@
 > **从旧版本升上来？** 先看 [CHANGELOG](./CHANGELOG.md) —— 0.5.0 的行为和 0.4.1
 > 有明显区别（列表变成"你这台机器上装了什么"）。
 
+## 语言
+
+插件界面、Agent 介绍、工具说明和模型提示会跟随 DSH 界面的当前语言，立即切换，无需刷新页面。内置中文、英文、俄文三种语言；自定义名册里的原文不会被翻译。
+
 ---
 
 ## 它解决什么问题
 
 DSH 本身能调用外部 CLI，但"调哪一个"通常要写死在配置里。这个插件把选择权交回给你：
-输入框右边一个下拉，选谁，这一轮就交给谁。名册驱动的设计意味着
+输入框右边一个下拉，选谁，这个会话后续的消息就默认交给谁。名册驱动的设计意味着
 **同一个插件能挂任意多个 Agent**，包括你自己写的。
 
 ## 安装
@@ -37,12 +43,12 @@ dsh plugin add dsh-agent-picker
 | `name` | 显示名 |
 | `tool` | DSH 里对应的工具名 |
 | `bin` | 包装器文件名（用于"是否已安装"的探测） |
-| `available` | 初始可用性建议；**真实可用性由插件探测包装器是否存在** |
+| `available` | 初始可用性建议；发现条目还需满足：可执行文件存在、有 `argv` 配方、所需环境变量齐全、无需额外服务 |
 | `kind` | `task`=任务型（结果可概括）／`chat`=对话型（原样转述） |
 | `expertise` | 菜单里显示的「擅长」一行 |
 | `note` | 健康状态／接线说明 |
 | `desc` | 展开后的详细能力介绍 |
-| `launch` | **可选**。自带执行配方：`bin` / `argv` / `env` / `keepEnv` / `timeoutMs` / `graceMs` / `maxBytes`。写了它，本插件就自己注册 `cli_<id>_direct` 工具 |
+| `launch` | **可选**。自带执行配方：`bin` / `argv` / `env` / `keepEnv` / `timeoutMs` / `graceMs` / `maxBytes`。写了它，本插件会注册 `tool`（如果未指定，则 `cli_<id>_direct`）；已存在的同名工具不会被覆盖 |
 | `launch.keepEnv` | **可选**。要从父进程继承的环境变量名白名单（**名字里带 `KEY`/`TOKEN`/`SECRET`/`PASSWORD` 的变量默认会被剥离**，靠环境变量授权的 CLI 必须写在这里） |
 | `keep` | **可选**。写 `true` 表示**永不自动清理**（见下面"旧版残留会自动清理"） |
 
@@ -50,7 +56,7 @@ dsh plugin add dsh-agent-picker
 
 ### 自动识别 `<名字>-dsh` 包装器（0.7.14 起）
 
-托管目录（`$DSH_AGENT_PICKER_CLI_DIR`，默认 `~/dsh-clis/bin`）里形如
+托管/额外目录（`$DSH_AGENT_PICKER_CLI_DIR`、`~/.local/bin`、常见 npm 目录）里形如
 `<名字>-dsh.cmd` / `<名字>-dsh.ps1` 的文件会被**自动识别成 Agent**，并按约定生成配方：
 
 | 目录里有 | 生成的配方 |
@@ -79,8 +85,8 @@ dsh plugin add dsh-agent-picker
 
 ### `launch.argv` 的路径规则（重要）
 
-名册是**跨机器**的，所以**不要写死绝对路径**。`argv` 里写**裸文件名**即可，
-插件会在运行时按下面顺序解析：
+名册是**跨机器**的，所以**不要写死绝对路径**。`argv` 里写带支持扩展名
+（`.ps1` / `.cmd` / `.bat` / `.exe` / `.sh`）的 wrapper 文件名即可，插件会在运行时按下面顺序解析：
 
 ```
 codex-dsh.ps1            ->  <cliBinDir>/codex-dsh.ps1
@@ -94,6 +100,7 @@ C:\some\where\x.ps1      ->  原样保留（你想钉死绝对路径时用）
 ### 占位符
 
 `argv` 里可用的占位符：`{task}`（任务正文）、`{permflags}`、`{permission}`、`{model}`、`{image}`。
+`{model}` 和 `{image}` 只有在 `argv` 中存在对应标记时才会生效；内置配方目前不使用它们。
 
 **`{permflags}` 是特殊的**：它会展开成**多个**参数，取值来自名册里的
 `permFlags[<权限档>]`；没指定权限档时取 `defaultPermFlags`。
@@ -105,41 +112,43 @@ C:\some\where\x.ps1      ->  原样保留（你想钉死绝对路径时用）
 
 ## 你需要自备什么
 
-这个插件**只负责调度，不附带任何 Agent**。装好一个 CLI，它就会被自动发现并列出来。
+这个插件**只负责调度，不附带任何 Agent**。安装受支持/可识别的 CLI 后，它会被自动发现并列入列表；任意 CLI 需要名册或约定目录中的记录。
 
-探测来源（按顺序）：`PATH` → 托管目录（`~/dsh-clis/bin`，可用 `DSH_AGENT_PICKER_CLI_DIR` 覆盖）
-→ `~/.local/bin`。
+探测顺序：托管/额外目录（`~/dsh-clis/bin`，可用 `DSH_AGENT_PICKER_CLI_DIR` 覆盖，以及常见 npm/pipx 目录）
+→ `PATH` → Codex 的深层安装目录。`*-dsh` 包装器只在托管/额外目录中扫描，
+不在 `PATH` 或 Codex 深层安装目录中扫描。
 
-**出厂名册是空的，这是有意的** —— 列表里的成员全部来自"本机实际探测"。
-所以别人机器上看到的列表，取决于他装了哪些 CLI。
+**出厂名册是空的，这是有意的** —— 内置成员来自本机探测，用户条目来自名册/约定目录；
+当前选中的条目即使 CLI 未找到也会保留显示。因此别人机器上的列表取决于他装了什么，
+以及他的名册和当前选择。
 
 ## 各 Agent 的兼容性（实测声明）
 
 内置识别 **31 个** Agent 名字。分两类：
 
-- **11 个带启动配方** → 探测到即可直接调用
+- **11 个带启动配方** → 探测到并满足环境变量/服务前提后可直接调用
 - **20 个只识别** → 探测到会出现在列表里（带名字和介绍），但需要你补一条启动配方才能真正调用
 
 > 为什么不全给配方：启动参数写错比不写更糟 —— 那会变成"列表里能点，一点就报错"。
 > 所以只有参数经过验证的才给配方，其余诚实标成"需配置"。
 
-### ✅ 有启动配方（探测到即可调用）
+### ✅ 有启动配方（探测到并满足前提后调用）
 
 | Agent | 启动参数 | 权限映射 | 参数验证 |
 |---|---|---|---|
-| **Aider** | `--message {task}` | `--dry-run` / `--yes-always` | `--help` 复核 ✓ |
-| **Qwen Code** | `-p {task}` | `--approval-mode plan` / `yolo` | `--help` 复核 ✓ |
-| **Gemini CLI** | `-p {task}` | `--approval-mode plan` / `yolo` | `--help` 复核 ✓ |
+| **Aider** | `{permflags} --message {task}` | `--dry-run` / `--yes-always` | `--help` 复核 ✓ |
+| **Qwen Code** | `-p {permflags} {task}` | `--approval-mode plan` / `yolo` | `--help` 复核 ✓ |
+| **Gemini CLI** | `{permflags} {task}`（任务为位置参数） | `--approval-mode plan` / `yolo` | `--help` 复核 ✓ |
 | **Goose** | `run -t {task}` | — | `--help` 复核 ✓ |
 | **Hermes** | `-z {task}` | — | `--help` 复核 ✓ |
-| **Codex** | `exec --skip-git-repo-check {task}` | `-s read-only` / `workspace-write` / `danger-full-access` | 取自已跑通的包装脚本 |
-| **Claude Code** | `-p {task}` | `--permission-mode plan` / `acceptEdits` / `bypassPermissions` | 取自官方参数（未本机复核） |
+| **Codex** | `exec --skip-git-repo-check {permflags} {task}` | `-s read-only` / `workspace-write` / `danger-full-access` | 取自已跑通的包装脚本 |
+| **Claude Code** | `-p {permflags} {task}` | `--permission-mode plan` / `acceptEdits` / `bypassPermissions` | 取自官方参数（未本机复核） |
 | **Ollama** | `run qwen3:4b {task}` | — | 见下方条件 |
 | **opencode** | `run {task}` | — | 官方文档给出 `run` 子命令；**未实机跑过** |
-| **Cursor CLI** | `-p --trust {task}` | `--mode plan` / `--force` | 官方 `--help` 实测记录 ✓ |
+| **Cursor CLI** | `-p {permflags} --trust {task}` | `--mode plan` / `--force` | 官方 `--help` 实测记录 ✓ |
 | **Kimi** | `-p {task}` | 非交互模式自带 auto 权限 | 官方文档 ✓ |
 
-### 🔍 只识别、不给配方（会显示"需配置启动方式"）
+### 🔍 只识别、不给配方（会显示"已检测到，需配置启动方式"）
 
 `GitHub Copilot CLI` · `Trae` · `Amp` · `Droid` · `Augment Code` ·
 `OpenHands` · `Cline` · `Windsurf` · `Qoder` · `CodeBuddy` · `Grok CLI` ·
@@ -176,14 +185,14 @@ C:\some\where\x.ps1      ->  原样保留（你想钉死绝对路径时用）
 }
 ```
 
-存好后**重启 DSH**，它就会从「可安装」升到主列表。
+存好后**重启 DSH**，再点「＋ / 加入到可选列表」把它加入主列表。
 
 > 引导是**纯提示**，不写盘、不拦截 —— 现在不想配也完全可以，那一行就安静待着。
 
 ### 关于探测名的取舍
 
 探测名越短越容易**误报**（机器上有个同名的无关程序，就会被当成某个 agent）。
-所以本项目有一条硬规则：**只接受 4 个字符以上的探测名** —— `amp` 是唯一例外，
+所以内置发现名有一条硬规则：**只接受至少 4 个字符的探测名** —— `amp` 是唯一例外，
 因为它是 Sourcegraph 官方 CLI 名。`Pi`、`Roo Code` 这类既有条目因此被移除，
 而不是靠猜名字去凑数量。
 
@@ -207,8 +216,9 @@ C:\some\where\x.ps1      ->  原样保留（你想钉死绝对路径时用）
 
 | Agent | 条件 |
 |---|---|
+| **Aider** | 需要 `OPENAI_API_KEY` / `OPENAI_API_BASE` |
 | **Ollama** | 本机要有 ollama 服务在跑；配方里模型名写死为 `qwen3:4b`，装的是别的模型请改名册或约定目录 |
-| **Gemini CLI** | 还要一个协议翻译层（如 LiteLLM）把你的端点转成 Gemini 协议 |
+| **Gemini CLI** | 需要 `GEMINI_API_KEY`，还要协议翻译层（如 LiteLLM）把你的端点转成 Gemini 协议 |
 | **Qwen Code** | 需要 `DEEPSEEK_API_KEY`（它自己读 `~/.qwen/.env`） |
 | **Goose** | 需要 `GOOSE_PROVIDER` / `GOOSE_MODEL` / `OPENAI_API_KEY` / `OPENAI_HOST` |
 
@@ -247,7 +257,7 @@ macOS/Linux 上已经钉死的部分（有断言守着）：
 
 别只看它出现在列表里就以为能用。三种典型情况：
 
-1. **没配方的**（上面那 20 个）。列表里会明确写「需配置启动方式」——
+1. **没配方的**（上面那 20 个）。列表里会明确写「已检测到，需配置启动方式」——
    它只是"我看到了你装了这个"，不是"我能用它"。
 2. **悬空的 npm shim**（最常见）。用 `npm i -g` 装过某个 CLI、之后又把包删了，
    `claude.cmd` 这类 shim 会留下，但它指向的 `xxx.exe` 已经不在了。
@@ -258,7 +268,7 @@ macOS/Linux 上已经钉死的部分（有断言守着）：
 **自查这个 shim 还活着吗**：
 
 ```powershell
-Get-Content (Get-Command <cmd>).Source     # 看它指向哪个 exe，再去那个路径看还在不在
+Get-Content (Get-Command <cmd>).Source     # 查看 shim 内容，找到目标 exe，再检查该路径是否存在
 ```
 
 ## 参数与权限
@@ -279,12 +289,14 @@ Get-Content (Get-Command <cmd>).Source     # 看它指向哪个 exe，再去那�
 
 ## 兼容性
 
-`dsh.compatibility` 声明为 `>=0.1.5`。
-本插件**不依赖** `settings.register()` / `installSection()` 这类会随宿主版本变动的设置 API ——
-它只用 `ctx.tools.register` / `ctx.tools.guard` / `ctx.subprocess` / `ctx.webServer.register`。
+当前版本未声明 `dsh.compatibility` 或 `engines.dsh`。它使用 `ctx.webServer`、
+`ctx.systemPrompt`、`ctx.tools`、`ctx.subprocess`，并可选读取 `ctx.settings` 中的显式
+`locale.preference`；客户端还需要 DSH 提供 `@deepseek-ai/dsh-client-locale`、
+`@deepseek-ai/dsh-client-ui-conversation` 以及服务 `ctx.locale` / `ctx.slots`。
 
-> 背景：DSH 0.1.7 移除了旧的 settings 注册入口，凡是用到它的插件会在启动时抛
-> `TypeError: ... is not a function`。本插件从设计上避开了这条路径。
+> 背景：DSH 0.1.7 移除了旧的 `settings.register()` / `installSection()` 入口。
+> 本插件不调用这些 API；可选的 settings 集成只使用 `describe()` 和
+> `settings/document-updated`。
 
 ## 选中执行体后，模型不能自己动手（0.7.13 起）
 
@@ -320,14 +332,15 @@ write / edit / apply_patch / multiedit
 | 面 | 说明 |
 |---|---|
 | **名册文件** | `$DSH_HOME/agent-picker.agents.json` 里 `launch.bin` / `launch.argv` 写什么，插件就执行什么。**拿到该文件写权限的人，等于拿到本机执行权。** |
-| **约定目录** | `$DSH_HOME/agent-picker.d/*.agent.json` 是**任何程序都能丢文件进来**的落地目录。它带来的正是"装了就自动出现"的便利，也是它的风险面。 |
-| **自动探测** | 插件会在 `PATH`、`cliBinDir`、`~/.local/bin` 里找已知名字的命令（`codex` / `claude` / `aider` …）。**同目录下放一个同名恶意程序，就会被选中。** |
+| **约定目录** | `$DSH_HOME/agent-picker.d/*.agent.json` 是**任何有写权限的程序都能丢文件进来**的落地目录。它带来的正是"装了就自动出现"的便利，也是它的风险面。 |
+| **自动探测** | 插件会在 `cliBinDir`、常见 npm/pipx 目录、`PATH` 和 Codex 深层安装目录里找已知名字的命令（`codex` / `claude` / `aider` …）。**同目录下放一个同名恶意程序，就会被选中。** |
 
 ### 3. 插件做了什么缓解
 
-- 启动子进程时**剥离敏感环境变量**：名字里含 `KEY` / `TOKEN` / `SECRET` / `PASSWORD` 一类的一律不传，
-  且**所有 `DSH_*` 一律不传**（避免把会话身份交给外部进程）。
-- 每个 Agent 都有**超时上限**（默认 15 分钟，可按成员覆盖）与**输出上限**（默认 200,000 字节），
+- 启动子进程时**默认剥离敏感环境变量**：名字里含 `KEY` / `TOKEN` / `SECRET` / `PASSWORD` 一类
+  以及所有 `DSH_*` 都不传（避免把会话身份交给外部进程）。例外可通过 `launch.keepEnv` 显式列出；
+  `launch.env` 是受信任配置，会在过滤后直接加入，可包含上述变量。
+- 每个 Agent 都有**超时上限**（默认 15 分钟，可按成员覆盖）与**每个输出流的上限**（默认 200,000 字节），
   防止一个挂住的子进程拖垮会话。
 - 缺环境变量或需要常驻服务的 Agent，会标为"待配置"而**不是**静默执行。
 
@@ -356,6 +369,11 @@ git clone https://github.com/Ok541151/cwk.git
 cd cwk
 ```
 
-离线自检脚本依赖宿主自带的 `@deepseek-ai/dsh-tools`。若在仓库外单独跑断言，
-需要在 `node_modules/@deepseek-ai/` 下指向宿主那份（**这个目录不要提交**）。
+```bash
+npm run check:i18n
+npm test
+npm pack --dry-run
+```
+
+测试通过本地 loader 为 `@deepseek-ai/dsh-tools` 提供 stub，不要求链接宿主副本。
 
